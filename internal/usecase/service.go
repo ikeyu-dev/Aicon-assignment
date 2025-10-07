@@ -110,6 +110,11 @@ func (u *itemUsecase) UpdateItem(ctx context.Context, id int64, updates map[stri
 		item.PurchasePrice = int(price)
 	}
 
+	// `purchase_date` を無視する
+	if _, exists := updates["purchase_date"]; exists {
+		// 無視するため、何もしない
+	}
+
 	// Validate の結果がエラーの場合、処理を中断
 	if err := item.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %s", domainErrors.ErrInvalidInput, err.Error())
@@ -123,7 +128,6 @@ func (u *itemUsecase) UpdateItem(ctx context.Context, id int64, updates map[stri
 
 	return updatedItem, nil
 }
-
 func (u *itemUsecase) DeleteItem(ctx context.Context, id int64) error {
 	if id <= 0 {
 		return domainErrors.ErrInvalidInput
