@@ -8,6 +8,8 @@ import (
 	"Aicon-assignment/internal/usecase"
 
 	"github.com/labstack/echo/v4"
+
+	"fmt"
 )
 
 type ItemHandler struct {
@@ -109,7 +111,35 @@ func (h *ItemHandler) UpdateItem(c echo.Context) error {
 		})
 	}
 
-	updatedItem, err := h.itemUsecase.UpdateItem(c.Request().Context(), id, input)
+	// 更新可能なフィールドのみを抽出
+	allowedFields := map[string]bool{
+		"name":           true,
+		"brand":          true,
+		"purchase_price": true,
+	}
+	updates := make(map[string]interface{})
+	for key, value := range input {
+		if allowedFields[key] {
+			updates[key] = value
+		} else {
+			return c.JSON(http.StatusBadRequest, ErrorResponse{
+				Error:   "validation failed",
+				Details: []string{fmt.Sprintf("field '%s' cannot be updated", key)},
+			})
+		}
+	}
+
+	// 不変フィールドが含まれている場合はエラーを返す
+	for key := range input {
+		if !allowedFields[key] {
+			return c.JSON(http.StatusBadRequest, ErrorResponse{
+				Error:   "validation failed",
+				Details: []string{fmt.Sprintf("field '%s' cannot be updated", key)},
+			})
+		}
+	}
+
+	updatedItem, err := h.itemUsecase.UpdateItem(c.Request().Context(), id, updates)
 	if err != nil {
 		if domainErrors.IsValidationError(err) {
 			return c.JSON(http.StatusBadRequest, ErrorResponse{
