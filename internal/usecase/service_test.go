@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -31,6 +32,106 @@ func (m *MockItemRepository) FindByID(ctx context.Context, id int64) (*entity.It
 }
 
 func (m *MockItemRepository) Create(ctx context.Context, item *entity.Item) (*entity.Item, error) {
+	args := m.Called(ctx, item)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*entity.Item), args.Error(1)
+}
+
+func TestItemUsecase_UpdateItem(t *testing.T) {
+	tests := []struct {
+		name        string
+		id          int64
+		updates     map[string]interface{}
+		setupMock   func(*MockItemRepository)
+		expectError bool
+		expectedErr error
+	}{
+		{
+			name: "正常系: アイテムを更新",
+			id:   1,
+			updates: map[string]interface{}{
+				"name":           "新しい名前",
+				"brand":          "新しいブランド",
+				"purchase_price": 200000,
+			},
+			setupMock: func(mockRepo *MockItemRepository) {
+				item, _ := entity.NewItem("時計1", "時計", "ROLEX", 1000000, "2023-01-01")
+				item.ID = 1
+				mockRepo.On("FindByID", mock.Anything, int64(1)).Return(item, nil)
+
+				updatedItem := *item
+				updatedItem.Name = "新しい名前"
+				updatedItem.Brand = "新しいブランド"
+				updatedItem.PurchasePrice = 200000
+				updatedItem.UpdatedAt = time.Now() // UpdatedAt を現在時刻に設定
+
+				mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(i *entity.Item) bool {
+					return i.ID == updatedItem.ID && i.Name == updatedItem.Name
+				})).Return(&updatedItem, nil)
+			},
+			expectError: false,
+		},
+		{
+			name: "異常系: 存在しないアイテム",
+			id:   999,
+			updates: map[string]interface{}{
+				"name": "新しい名前",
+			},
+			setupMock: func(mockRepo *MockItemRepository) {
+				mockRepo.On("FindByID", mock.Anything, int64(999)).Return((*entity.Item)(nil), domainErrors.ErrItemNotFound)
+			},
+			expectError: true,
+			expectedErr: domainErrors.ErrItemNotFound,
+		},
+		{
+			name: "異常系: 無効な入力",
+			id:   1,
+			updates: map[string]interface{}{
+				"purchase_price": -100,
+			},
+			setupMock: func(mockRepo *MockItemRepository) {
+				// FindByID の期待値を設定
+				item, _ := entity.NewItem("時計1", "時計", "ROLEX", 1000000, "2023-01-01")
+				item.ID = 1
+				mockRepo.On("FindByID", mock.Anything, int64(1)).Return(item, nil)
+
+				// Update の期待値を設定
+				mockRepo.On("Update", mock.Anything, mock.AnythingOfType("*entity.Item")).
+					Return(nil, domainErrors.ErrInvalidInput)
+			},
+			expectError: true,
+			expectedErr: domainErrors.ErrInvalidInput,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockRepo := new(MockItemRepository)
+			tt.setupMock(mockRepo)
+			usecase := NewItemUsecase(mockRepo)
+
+			ctx := context.Background()
+			updatedItem, err := usecase.UpdateItem(ctx, tt.id, tt.updates)
+
+			if tt.expectError {
+				assert.Error(t, err)
+				if tt.expectedErr != nil {
+					assert.ErrorIs(t, err, tt.expectedErr)
+				}
+				assert.Nil(t, updatedItem)
+			} else {
+				assert.NoError(t, err)
+				assert.NotNil(t, updatedItem)
+			}
+
+			mockRepo.AssertExpectations(t)
+		})
+	}
+}
+
+func (m *MockItemRepository) Update(ctx context.Context, item *entity.Item) (*entity.Item, error) {
 	args := m.Called(ctx, item)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)

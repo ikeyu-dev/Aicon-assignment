@@ -12,6 +12,7 @@ type ItemUsecase interface {
 	GetAllItems(ctx context.Context) ([]*entity.Item, error)
 	GetItemByID(ctx context.Context, id int64) (*entity.Item, error)
 	CreateItem(ctx context.Context, input CreateItemInput) (*entity.Item, error)
+	UpdateItem(ctx context.Context, id int64, updates map[string]interface{}) (*entity.Item, error)
 	DeleteItem(ctx context.Context, id int64) error
 	GetCategorySummary(ctx context.Context) (*CategorySummary, error)
 }
@@ -83,6 +84,44 @@ func (u *itemUsecase) CreateItem(ctx context.Context, input CreateItemInput) (*e
 	}
 
 	return createdItem, nil
+}
+
+func (u *itemUsecase) UpdateItem(ctx context.Context, id int64, updates map[string]interface{}) (*entity.Item, error) {
+	if id <= 0 {
+		return nil, domainErrors.ErrInvalidInput
+	}
+
+	item, err := u.itemRepo.FindByID(ctx, id)
+	if err != nil {
+		if domainErrors.IsNotFoundError(err) {
+			return nil, domainErrors.ErrItemNotFound
+		}
+		return nil, fmt.Errorf("failed to retrieve item: %w", err)
+	}
+
+	// 更新ロジック
+	if name, ok := updates["name"].(string); ok {
+		item.Name = name
+	}
+	if brand, ok := updates["brand"].(string); ok {
+		item.Brand = brand
+	}
+	if price, ok := updates["purchase_price"].(float64); ok {
+		item.PurchasePrice = int(price)
+	}
+
+	// Validate の結果がエラーの場合、処理を中断
+	if err := item.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %s", domainErrors.ErrInvalidInput, err.Error())
+	}
+
+	// 更新を保存
+	updatedItem, err := u.itemRepo.Update(ctx, item)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update item: %w", err)
+	}
+
+	return updatedItem, nil
 }
 
 func (u *itemUsecase) DeleteItem(ctx context.Context, id int64) error {
